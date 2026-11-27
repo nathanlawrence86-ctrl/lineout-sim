@@ -1,0 +1,58 @@
+{
+  "format": "lineout-sim/menu",
+  "version": 1,
+  "exported": "2026-11-28T10:00:00Z",
+  "source": "Lineout Menu Builder",
+  "team": {
+    "name": "Demo XV"
+  },
+  "menu": {
+    "name": "Week 7",
+    "date": "2027-05-14"
+  },
+  "calls": [
+    {
+      "id": "c1",
+      "code": "F",
+      "name": "Front pod",
+      "lineout_size": 5,
+      "jumper": {
+        "number": 5,
+        "slot": "P4"
+      },
+      "catch": {
+        "distance_m": 8.2,
+        "height_m": 3.75,
+        "side_m": 0.0
+      },
+      "timing": {
+        "movement_start_s": 0.8,
+        "jumper_peak_s": 2.95
+      },
+      "dummy": null
+    },
+    {
+      "id": "c2",
+      "code": "B",
+      "name": "Back pod",
+      "lineout_size": 5,
+      "jumper": {
+        "number": 5,
+        "slot": "P4"
+      },
+      "catch": {
+        "distance_m": 12.4,
+        "height_m": 3.75,
+        "side_m": 0.0
+      },
+      "timing": {
+        "movement_start_s": 0.8,
+        "jumper_peak_s": 3.05
+      },
+      "dummy": {
+        "distance_m": 8.0,
+        "peak_s": 2.6
+      }
+    }
+  ]
+}
