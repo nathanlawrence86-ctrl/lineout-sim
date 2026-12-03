@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lineout Sim · Passing</title>
+<style>
+  :root{
+    --ink:#f3efe4; --dim:#a9b3a0; --gold:#f2b707; --good:#7fd36b; --warn:#f2b707; --bad:#ef5a4c;
+    --panel:#101611ee; --line:#2a3528;
+    --font:"Avenir Next Condensed","Franklin Gothic Medium","Arial Narrow","Roboto Condensed",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:#050806;color:var(--ink);font-family:var(--font);overflow:hidden}
+  canvas{display:block;position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+  .hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;padding:14px 20px;pointer-events:none;letter-spacing:.04em}
+  .hud .drill{font-size:15px;text-transform:uppercase;color:var(--dim)}
+  .hud .drill b{color:var(--ink);font-weight:600;font-size:20px;display:block;letter-spacing:.06em}
+  .hud .score{text-align:right;font-size:15px;color:var(--dim);text-transform:uppercase}
+  .hud .score b{display:block;font-size:30px;color:var(--gold);font-weight:700;line-height:1}
+  .verdict{position:absolute;left:50%;top:13%;transform:translateX(-50%);text-align:center;pointer-events:none;
+    font-size:clamp(28px,5vw,64px);font-weight:700;letter-spacing:.05em;text-transform:uppercase;text-shadow:0 3px 12px #000a;opacity:0;transition:opacity .15s}
+  .verdict small{display:block;font-size:.38em;font-weight:500;color:var(--ink);letter-spacing:.08em;margin-top:4px}
+  .verdict.show{opacity:1}
+  .bar{position:absolute;left:20px;bottom:16px;display:flex;gap:8px}
+  button,select,input{font-family:var(--font);font-size:15px;letter-spacing:.04em}
+  button{background:#1b241b;color:var(--ink);border:1px solid var(--line);border-radius:3px;padding:8px 14px;cursor:pointer;text-transform:uppercase}
+  button.go{background:var(--gold);color:#111;border-color:var(--gold);font-weight:700}
+  button:hover{filter:brightness(1.15)}
+  .panel{position:absolute;right:0;top:0;bottom:0;width:340px;background:var(--panel);border-left:1px solid var(--line);
+    padding:18px 18px 70px;overflow:auto;transform:translateX(100%);transition:transform .2s}
+  .panel.open{transform:none}
+  .panel h3{margin:18px 0 8px;font-size:13px;color:var(--gold);letter-spacing:.14em;text-transform:uppercase;font-weight:600}
+  .panel h3:first-child{margin-top:0}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:6px 0;font-size:15px}
+  .row label{color:var(--dim)}
+  .row input[type=number]{width:74px;background:#0b100b;color:var(--ink);border:1px solid var(--line);padding:5px 6px;border-radius:3px;text-align:right}
+  .row select{background:#0b100b;color:var(--ink);border:1px solid var(--line);padding:5px;border-radius:3px;max-width:170px}
+  .note{font-size:13px;color:var(--dim);line-height:1.35;margin:6px 0}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  td,th{padding:4px 3px;border-bottom:1px solid var(--line);text-align:right}
+  th{color:var(--dim);font-weight:500;text-transform:uppercase;font-size:12px;letter-spacing:.08em}
+  td:first-child,th:first-child{text-align:left}
+  .g{color:var(--good)} .w{color:var(--warn)} .b{color:var(--bad)}
+  .split{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+  .split div{background:#0b100b;border:1px solid var(--line);padding:8px;border-radius:3px;font-size:13px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+  .split b{display:block;font-size:22px;color:var(--ink)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hud">
+  <div class="drill"><b id="hDrill">Running line</b><span id="hInfo">Rep 0 · 10 m</span></div>
+  <div class="score"><b id="hPct">–</b>on target</div>
+</div>
+<div class="verdict" id="verdict"></div>
+<div class="bar">
+  <button class="go" id="bStart">Start</button>
+  <button id="bPanel">Settings &amp; results</button>
+</div>
+
+<div class="panel" id="panel">
+  <h3>Drill</h3>
+  <div class="row"><label>Drill</label><select id="sDrill">
+    <option value="static">Standing receiver</option>
+    <option value="run" selected>Running line</option>
+    <option value="pressure">Pressure (release window)</option>
+    <option value="mix">Game mix</option>
+  </select></div>
+  <div class="row"><label>Direction</label><select id="sDir">
+    <option value="both">Both ways</option><option value="right">Passing right</option><option value="left">Passing left</option>
+  </select></div>
+  <div class="row"><label>Pass length, min (m)</label><input type="number" id="sMin" value="6" step="0.5"></div>
+  <div class="row"><label>Pass length, max (m)</label><input type="number" id="sMax" value="12" step="0.5"></div>
+  <div class="row"><label>Receiver speed (m/s)</label><input type="number" id="sSpd" value="6" step="0.5"></div>
+  <div class="row"><label>Release window (s)</label><input type="number" id="sWin" value="1.2" step="0.1"></div>
+  <div class="row"><label>Reps</label><input type="number" id="sReps" value="20" step="1"></div>
+  <div class="row"><label>Show aim point</label><input type="checkbox" id="sAim"></div>
+
+  <h3>Bay</h3>
+  <div class="row"><label>Wall width (m)</label><input type="number" id="sW" value="6" step="0.1"></div>
+  <div class="row"><label>Wall height (m)</label><input type="number" id="sH" value="3" step="0.1"></div>
+  <div class="row"><label>Wall bottom above floor (m)</label><input type="number" id="sB" value="0" step="0.05"></div>
+  <div class="row"><label>Passer to wall (m)</label><input type="number" id="sD" value="5" step="0.1"></div>
+  <div class="row"><label>Passer eye height (m)</label><input type="number" id="sEye" value="1.75" step="0.05"></div>
+  <div class="row"><label>Release height (m)</label><input type="number" id="sRel" value="1.05" step="0.05"></div>
+  <p class="note">Hits come from the wall sensor (or a click/tap for testing). With the cameras connected the measured flight is used instead, so speed and spin are shown too.</p>
+
+  <h3>This session</h3>
+  <div class="split">
+    <div>Passing left<b id="stL">–</b></div>
+    <div>Passing right<b id="stR">–</b></div>
+    <div>Avg miss<b id="stAvg">–</b></div>
+    <div>Behind receiver<b id="stBeh">–</b></div>
+  </div>
+  <table id="tab"><thead><tr><th>#</th><th>Way</th><th>Len</th><th>Miss</th><th>Result</th></tr></thead><tbody></tbody></table>
+  <p class="note"><button id="bCsv">Save CSV</button></p>
+</div>
+
+<script>
+(() => {
+'use strict';
+const G = 9.81, V_EST = 13;          // ball speed assumed when only the wall hit is known
+const $ = id => document.getElementById(id);
+const cv = $('c'), ctx = cv.getContext('2d');
+let DPR = 1, view = {ox:0, oy:0, s:100};
+
+/* ---------- settings ---------- */
+const num = id => parseFloat($(id).value);
+function cfg(){
+  return {drill:$('sDrill').value, dir:$('sDir').value, min:num('sMin'), max:Math.max(num('sMin'), num('sMax')),
+    spd:num('sSpd'), win:num('sWin'), reps:Math.max(1, num('sReps')|0), aim:$('sAim').checked,
+    W:num('sW'), H:num('sH'), B:num('sB'), D:num('sD'), eye:num('sEye'), rel:num('sRel')};
+}
+try{ const s = JSON.parse(localStorage.getItem('ls_pass_cfg')||'{}');
+  for (const k in s){ const el=$(k); if(!el) continue; if(el.type==='checkbox') el.checked=s[k]; else el.value=s[k]; } }catch(e){}
+document.querySelectorAll('.panel input,.panel select').forEach(el => el.addEventListener('change', () => {
+  const o={}; document.querySelectorAll('.panel input,.panel select').forEach(e=>{ if(e.id) o[e.id]= e.type==='checkbox'?e.checked:e.value; });
+  try{ localStorage.setItem('ls_pass_cfg', JSON.stringify(o)); }catch(e){}
+  layout();
+}));
+
+/* ---------- geometry: world (depth d, side z, height h) -> wall metres -> pixels ---------- */
+function toWall(d, z, h, C){ const k = C.D / d; return {x: C.W/2 + z*k, y: C.eye + (h - C.eye)*k}; }
+function px(p){ return {x: view.ox + p.x*view.s, y: view.oy - p.y*view.s}; }  // y up in metres, down in pixels
+function layout(){
+  const C = cfg();
+  DPR = window.devicePixelRatio || 1;
+  cv.width = innerWidth*DPR; cv.height = innerHeight*DPR;
+  const s = Math.min(innerWidth / C.W, innerHeight / C.H);
+  view = {s: s*DPR, ox: (innerWidth - C.W*s)/2*DPR, oy: (innerHeight + C.H*s)/2*DPR + C.B*s*DPR};
+}
+addEventListener('resize', layout);
+
+/* ---------- rep state ---------- */
+const S = {running:false, rep:0, phase:'idle', t0:0, cur:null, results:[], shown:null};
+function pick(a, b){ return a + Math.random()*(b - a); }
+function newRep(C){
+  const drill = C.drill === 'mix' ? ['static','run','run','pressure'][Math.random()*4|0] : C.drill;
+  const dir = C.dir === 'both' ? (Math.random() < .5 ? 1 : -1) : (C.dir === 'right' ? 1 : -1);
+  const R = Math.round(pick(C.min, C.max)*2)/2;
+  const moving = drill !== 'static';
+  const spd = moving ? C.spd * pick(.9, 1.1) : 0;
+  // time it so a pass released about 0.4 s after his call meets him near the middle of the wall
+  const callAt = moving ? .9 : .5, tMeet = callAt + .4 + R / V_EST;
+  const zMeet = moving ? pick(-.4, .9) * dir * R / 10 : dir*pick(.6, 1.8);
+  const z0 = zMeet - dir*spd*tMeet;
+  return {drill, dir, R, spd, z0, lead: moving ? .35 : .15, hands: pick(1.1, 1.3), callAt};
+}
+function receiverZ(r, t){ return r.z0 + r.dir*r.spd*Math.max(0, t); }        // t: seconds since the runner set off
+function handsAt(r, t){ return {d:r.R, z: receiverZ(r, t) + r.dir*r.lead, h:r.hands}; }
+
+function start(){
+  if (S.running){ S.running=false; S.phase='idle'; $('bStart').textContent='Start'; return; }
+  S.running = true; S.rep = 0; S.results = []; renderTable();
+  $('bStart').textContent = 'Stop'; next();
+}
+function next(){
+  const C = cfg();
+  if (S.rep >= C.reps){ S.running=false; S.phase='done'; $('bStart').textContent='Start';
+    showVerdict('Set done', summaryLine(), 'var(--gold)', 6000); return; }
+  S.rep++; S.cur = newRep(C); S.phase = 'set'; S.t0 = performance.now()/1000; S.shown = null;
+  $('hDrill').textContent = {static:'Standing receiver', run:'Running line', pressure:'Pressure', mix:'Game mix'}[S.cur.drill];
+  $('hInfo').textContent = `Rep ${S.rep}/${C.reps} · ${S.cur.R} m · passing ${S.cur.dir>0?'right':'left'}`;
+}
+
+/* ---------- a pass arrives (wall sensor, click, or cameras) ---------- */
+// wall sensor: x from the wall's left edge, y from the floor, metres. t = seconds (performance.now()/1000), optional
+function wallHit(x, y, t){
+  if (S.phase !== 'live') return;
+  const C = cfg(), r = S.cur, now = (t ?? performance.now()/1000);
+  // carry the flight on from the wall to the receiver: straight sideways, a parabola in height
+  const zw = x - C.W/2, sideRel = 0;              // passer stands centred on the wall
+  const zR = sideRel + (zw - sideRel) * r.R / C.D;
+  const a = (y - C.rel + G*C.D*C.D/(2*V_EST*V_EST)) / C.D;
+  const hR = C.rel + a*r.R - G*r.R*r.R/(2*V_EST*V_EST);
+  const tArr = now - S.tGo + (r.R - C.D)/V_EST;
+  score({z:zR, h:hR, tArr, wall:{x, y}, src:'wall'});
+}
+// cameras (Phase 2): the tracker's flight carried on to the receiver's distance
+function cameraPass(p){
+  if (S.phase !== 'live') return;
+  const C = cfg();
+  score({z:p.z, h:p.y, tArr:(p.t ?? performance.now()/1000) - S.tGo, wall:toWall(C.D, p.wallZ ?? p.z*C.D/S.cur.R, p.wallY ?? p.y, C),
+         speed:p.speed, spin:p.spin, src:'camera'});
+}
+window.SIM_HIT = wallHit;
+window.SIM_PASS = cameraPass;
+addEventListener('message', e => {
+  const m = e.data || {};
+  if (m.type === 'sim-hit') wallHit(m.x, m.y, m.t);
+  if (m.type === 'sim-pass') cameraPass(m);
+});
+cv.addEventListener('pointerdown', e => {          // test input: tap the wall where the ball hit
+  const r = cv.getBoundingClientRect();
+  const x = ((e.clientX - r.left)*DPR - view.ox)/view.s, y = (view.oy - (e.clientY - r.top)*DPR)/view.s;
+  wallHit(x, y);
+});
+
+function score(b){
+  const C = cfg(), r = S.cur;
+  const hd = handsAt(r, b.tArr);
+  const ahead = (b.z - hd.z) * r.dir;             // + in front of the hands (towards where he is running)
+  const up = b.h - hd.h;
+  const miss = Math.hypot(ahead, up);
+  const release = Math.max(0, b.tArr - r.R/V_EST - r.callAt);   // call to release
+  const late = r.drill === 'pressure' && release > C.win;
+  let v, col;
+  if (late) { v = 'Too slow'; col = 'var(--bad)'; }
+  else if (miss <= .22) { v = 'On the money'; col = 'var(--good)'; }
+  else if (miss <= .45 && ahead > -.15) { v = up > .25 ? 'A touch high' : up < -.25 ? 'A touch low' : 'Catchable'; col = 'var(--warn)'; }
+  else if (ahead < -.15 && Math.abs(ahead) >= Math.abs(up)) { v = 'Behind him'; col = 'var(--bad)'; }
+  else if (ahead > .45 && ahead >= Math.abs(up)) { v = 'Too far in front'; col = 'var(--bad)'; }
+  else { v = up > 0 ? 'Too high' : 'Too low'; col = 'var(--bad)'; }
+  const good = v === 'On the money', ok = good || col === 'var(--warn)';
+  const res = {rep:S.rep, dir:r.dir, R:r.R, drill:r.drill, ahead, up, miss, verdict:v, good, ok, behind: ahead < -.15,
+    release, speed:b.speed, spin:b.spin, src:b.src};
+  S.results.push(res);
+  S.shown = {b, hd, res, at: performance.now()/1000};
+  S.phase = 'result';
+  const parts = [];
+  if (Math.abs(ahead) > .05) parts.push(`${Math.round(Math.abs(ahead)*100)} cm ${ahead > 0 ? 'in front' : 'behind'}`);
+  if (Math.abs(up) > .05) parts.push(`${Math.round(Math.abs(up)*100)} cm ${up > 0 ? 'high' : 'low'}`);
+  if (r.drill === 'pressure') parts.push(`released in ${res.release.toFixed(2)} s`);
+  if (b.speed) parts.push(`${b.speed.toFixed(1)} m/s`);
+  showVerdict(v, parts.join(' · ') || 'dead centre', col, 1900);
+  renderTable(); updateHud();
+  setTimeout(() => { if (S.running) next(); }, 2100);
+}
+
+/* ---------- panel / results ---------- */
+let vt = 0;
+function showVerdict(big, small, col, ms){
+  const el = $('verdict'); el.innerHTML = `${big}<small>${small}</small>`; el.style.color = col; el.classList.add('show');
+  clearTimeout(vt); vt = setTimeout(() => el.classList.remove('show'), ms);
+}
+function pct(a){ return a.length ? Math.round(100*a.filter(x => x.good).length/a.length) + '%' : '–'; }
+function summaryLine(){
+  const a = S.results; if (!a.length) return 'no passes';
+  return `${pct(a)} on the money · avg miss ${Math.round(100*a.reduce((s,x)=>s+x.miss,0)/a.length)} cm`;
+}
+function updateHud(){ $('hPct').textContent = pct(S.results); }
+function renderTable(){
+  const a = S.results;
+  $('stL').textContent = pct(a.filter(x => x.dir < 0)); $('stR').textContent = pct(a.filter(x => x.dir > 0));
+  $('stAvg').textContent = a.length ? Math.round(100*a.reduce((s,x)=>s+x.miss,0)/a.length) + ' cm' : '–';
+  $('stBeh').textContent = a.length ? a.filter(x => x.behind).length + ' / ' + a.length : '–';
+  $('tab').tBodies[0].innerHTML = a.slice().reverse().map(x =>
+    `<tr><td>${x.rep}</td><td>${x.dir>0?'R':'L'}</td><td>${x.R}</td><td>${Math.round(x.miss*100)}</td>` +
+    `<td class="${x.good?'g':x.ok?'w':'b'}">${x.verdict}</td></tr>`).join('');
+  updateHud();
+}
+$('bStart').onclick = start;
+$('bPanel').onclick = () => $('panel').classList.toggle('open');
+addEventListener('keydown', e => {
+  if (e.key === 's' || e.key === 'S') $('panel').classList.toggle('open');
+  if (e.key === ' ') { e.preventDefault(); start(); }
+});
+$('bCsv').onclick = () => {
+  const rows = [['rep','drill','direction','length_m','in_front_cm','high_cm','miss_cm','release_s','result','source']]
+    .concat(S.results.map(x => [x.rep, x.drill, x.dir>0?'right':'left', x.R, Math.round(x.ahead*100), Math.round(x.up*100),
+      Math.round(x.miss*100), x.release.toFixed(2), x.verdict, x.src]));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([rows.map(r => r.join(',')).join('\n')], {type:'text/csv'}));
+  a.download = `passing-${new Date().toISOString().slice(0,10)}.csv`; a.click();
+};
+
+/* ---------- drawing ---------- */
+function drawField(C){
+  const hz = px({x:0, y:C.eye}).y;                 // horizon at eye height
+  const g = ctx.createLinearGradient(0, hz, 0, cv.height);
+  g.addColorStop(0, '#1d3b22'); g.addColorStop(1, '#0d2412');
+  ctx.fillStyle = '#0a1210'; ctx.fillRect(0, 0, cv.width, hz);
+  const sky = ctx.createLinearGradient(0, 0, 0, hz); sky.addColorStop(0, '#060b0a'); sky.addColorStop(1, '#16251f');
+  ctx.fillStyle = sky; ctx.fillRect(0, 0, cv.width, hz);
+  ctx.fillStyle = g; ctx.fillRect(0, hz, cv.width, cv.height - hz);
+  // mown stripes every 5 m of depth
+  for (let d = 2.5; d < 60; d += 5){
+    const a = px(toWall(d, 0, 0, C)).y, b = px(toWall(d + 2.5, 0, 0, C)).y;
+    ctx.fillStyle = '#ffffff08'; ctx.fillRect(0, b, cv.width, a - b);
+  }
+  // lines running away from the passer (the 5 m and 15 m channels) and across (every 10 m)
+  ctx.strokeStyle = '#e9efe466'; ctx.lineWidth = 2*DPR;
+  for (const z of [-15, -5, 5, 15]){ const a = px(toWall(1, z, 0, C)), b = px(toWall(80, z, 0, C));
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  for (const d of [10, 20, 30]){ const a = px(toWall(d, -40, 0, C)), b = px(toWall(d, 40, 0, C));
+    ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke(); }
+  // faint floodlight glow
+  const fl = ctx.createRadialGradient(cv.width*.5, hz - 40*DPR, 10, cv.width*.5, hz, cv.width*.6);
+  fl.addColorStop(0, '#ffffff10'); fl.addColorStop(1, '#ffffff00'); ctx.fillStyle = fl; ctx.fillRect(0, 0, cv.width, cv.height);
+}
+function drawRunner(C, r, t, call){
+  const z = receiverZ(r, t), d = r.R, step = r.spd ? Math.sin(t * r.spd * 2.4) : 0;
+  const P = (dz, h, dd = 0) => px(toWall(d + dd, z + dz, h, C));
+  const k = C.D / d * view.s;                       // pixels per metre at his depth
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // shadow
+  const f = P(0, 0); ctx.fillStyle = '#0006'; ctx.beginPath(); ctx.ellipse(f.x, f.y, .45*k, .09*k, 0, 0, 7); ctx.fill();
+  const jersey = '#1d5fbf', skin = '#c99a74', shorts = '#f2f2ee', sock = '#1d5fbf';
+  // legs
+  ctx.lineWidth = .16*k;
+  for (const s of [1, -1]){
+    const hip = P(s*.1, .95), kn = P(s*.1 + r.dir*step*s*.18, .5, 0), ft = P(s*.1 + r.dir*step*s*.3, .05);
+    ctx.strokeStyle = skin; ctx.beginPath(); ctx.moveTo(hip.x, hip.y); ctx.lineTo(kn.x, kn.y); ctx.stroke();
+    ctx.strokeStyle = sock; ctx.beginPath(); ctx.moveTo(kn.x, kn.y); ctx.lineTo(ft.x, ft.y); ctx.stroke();
+  }
+  // shorts + torso
+  const sh = [P(-.2, .78), P(.2, .78), P(.22, 1.0), P(-.22, 1.0)];
+  ctx.fillStyle = shorts; ctx.beginPath(); sh.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.fill();
+  const lean = r.dir * (r.spd ? .12 : 0);
+  const tor = [P(-.22, .98), P(.22, .98), P(.27 + lean, 1.55), P(-.27 + lean, 1.55)];
+  ctx.fillStyle = jersey; ctx.beginPath(); tor.forEach((p, i) => i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)); ctx.fill();
+  // head
+  const hd = P(lean, 1.72); ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(hd.x, hd.y, .12*k, 0, 7); ctx.fill();
+  // arms: swinging while running, out for the ball once he calls
+  ctx.lineWidth = .1*k; ctx.strokeStyle = jersey;
+  const hand = handsAt(r, t);
+  for (const s of [1, -1]){
+    const shd = P(s*.25 + lean, 1.5);
+    const end = call ? px(toWall(hand.d, hand.z + s*.12, hand.h, C)) : P(s*.3 - r.dir*step*s*.25, 1.05);
+    ctx.beginPath(); ctx.moveTo(shd.x, shd.y); ctx.lineTo(end.x, end.y); ctx.stroke();
+    ctx.fillStyle = skin; ctx.beginPath(); ctx.arc(end.x, end.y, .06*k, 0, 7); ctx.fill();
+  }
+  if (call){
+    const hp = px(toWall(hand.d, hand.z, hand.h, C));
+    ctx.strokeStyle = '#f2b707'; ctx.lineWidth = 3*DPR; ctx.setLineDash([6*DPR, 5*DPR]);
+    ctx.beginPath(); ctx.arc(hp.x, hp.y, .22*k, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = '#f3efe4'; ctx.font = `700 ${Math.max(16, .3*k)}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.textAlign = 'center'; ctx.fillText('BALL!', hd.x, hd.y - .3*k);
+  }
+}
+function drawBall(p, k, col){
+  ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(-.35);
+  ctx.fillStyle = col || '#f3efe4'; ctx.beginPath(); ctx.ellipse(0, 0, .15*k, .095*k, 0, 0, 7); ctx.fill();
+  ctx.strokeStyle = '#0008'; ctx.lineWidth = Math.max(1, .012*k); ctx.beginPath(); ctx.moveTo(-.1*k, 0); ctx.lineTo(.1*k, 0); ctx.stroke();
+  ctx.restore();
+}
+function drawWallEdge(C){
+  const a = px({x:0, y:C.B}), b = px({x:C.W, y:C.B + C.H});
+  ctx.strokeStyle = '#ffffff14'; ctx.lineWidth = 1; ctx.strokeRect(a.x, b.y, b.x - a.x, a.y - b.y);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, a.x, cv.height); ctx.fillRect(b.x, 0, cv.width - b.x, cv.height);
+}
+
+function frame(){
+  const C = cfg(), now = performance.now()/1000;
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  drawField(C);
+  const r = S.cur;
+  if (r && (S.phase === 'set' || S.phase === 'live' || S.phase === 'result')){
+    const tGo = S.t0 + 1.0;                         // one second to set, then he goes
+    let t = now - tGo;
+    if (S.phase === 'set' && now >= tGo){ S.phase = 'live'; S.tGo = tGo; }
+    if (S.phase === 'result') t = S.shown.b.tArr;            // freeze him where the ball reached him
+    const call = t >= r.callAt;
+    if (S.phase === 'live' && t > r.callAt + C.win + 2.2){       // nothing hit the wall
+      S.results.push({rep:S.rep, dir:r.dir, R:r.R, drill:r.drill, ahead:0, up:0, miss:9.99, verdict:'No pass', good:false, ok:false, behind:false, release:0, src:'none'});
+      S.phase = 'result'; S.shown = {b:{tArr:t}, hd:null, res:null, at:now};
+      showVerdict('No pass', 'nothing hit the wall', 'var(--bad)', 1500); renderTable();
+      setTimeout(() => { if (S.running) next(); }, 1700);
+    }
+    drawRunner(C, r, Math.max(0, t), call && S.phase !== 'set');
+    if (C.aim && S.phase === 'live' && call){       // where on the wall a perfect pass would cross, if released now
+      const tArr = t + r.R / V_EST, hd = handsAt(r, tArr);
+      const zw = hd.z * C.D / r.R;
+      const a = (hd.h - C.rel + G*r.R*r.R/(2*V_EST*V_EST)) / r.R;
+      const yw = C.rel + a*C.D - G*C.D*C.D/(2*V_EST*V_EST);
+      const p = px({x:C.W/2 + zw, y:yw});
+      ctx.strokeStyle = '#7fd36b'; ctx.lineWidth = 2*DPR; ctx.beginPath(); ctx.arc(p.x, p.y, 10*DPR, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(p.x - 16*DPR, p.y); ctx.lineTo(p.x + 16*DPR, p.y); ctx.moveTo(p.x, p.y - 16*DPR); ctx.lineTo(p.x, p.y + 16*DPR); ctx.stroke();
+    }
+    if (S.phase === 'result' && S.shown.res){
+      const {b, hd} = S.shown, k = C.D / r.R * view.s;
+      const hp = px(toWall(hd.d, hd.z, hd.h, C)), bp = px(toWall(r.R, b.z, b.h, C)), wp = px(b.wall);
+      ctx.strokeStyle = '#f3efe455'; ctx.lineWidth = 2*DPR; ctx.setLineDash([4*DPR, 6*DPR]);
+      ctx.beginPath(); ctx.moveTo(wp.x, wp.y); ctx.lineTo(bp.x, bp.y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.strokeStyle = S.shown.res.good ? '#7fd36b' : '#f2b707'; ctx.lineWidth = 3*DPR;
+      ctx.beginPath(); ctx.arc(hp.x, hp.y, .22*k, 0, 7); ctx.stroke();
+      drawBall(bp, k);
+      ctx.fillStyle = '#ef5a4c'; ctx.beginPath(); ctx.arc(wp.x, wp.y, 7*DPR, 0, 7); ctx.fill();   // the mark on the wall
+    }
+  }
+  drawWallEdge(C);
+  requestAnimationFrame(frame);
+}
+layout(); renderTable(); requestAnimationFrame(frame);
+window.LS_PASS = {state: S, config: cfg};
+})();
+</script>
+</body>
+</html>
