@@ -147,6 +147,27 @@ def triangulate(cal, detA, detB, max_reproj=3.0):
     return np.array(ts)[keep], X[keep]
 
 
+def triangulate_async(cal, detA, detB, max_reproj=3.0):
+    """Software sync for cameras that are not triggered together: camera B's ball position is
+    interpolated to each of camera A's frame times (straight line between B's two nearest frames),
+    then the pair is triangulated as usual."""
+    B = [b for b in detB if b is not None]
+    if len(B) < 2:
+        return np.array([]), np.zeros((0, 3))
+    tb = np.array([b.t for b in B]); ub = np.array([b.uv for b in B])
+    pairs = []
+    for a in detA:
+        if a is None or a.t < tb[0] or a.t > tb[-1]:
+            continue
+        j = int(np.searchsorted(tb, a.t)); j = min(max(j, 1), len(tb) - 1)
+        t0, t1 = tb[j - 1], tb[j]
+        if t1 - t0 > 2.5 * np.median(np.diff(tb)):      # a gap in B's track: don't bridge it
+            continue
+        w = (a.t - t0) / (t1 - t0) if t1 > t0 else 0.0
+        pairs.append((a, Detection(a.t, ub[j - 1] * (1 - w) + ub[j] * w, 0)))
+    return triangulate(cal, [p[0] for p in pairs], [p[1] for p in pairs], max_reproj)
+
+
 @dataclass
 class Fit:
     t_ref: float

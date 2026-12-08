@@ -7,7 +7,9 @@ import numpy as np
 import cv2
 from .physics import BALL_LEN, BALL_DIA
 
-W, H = 720, 540
+import os
+W, H = int(os.environ.get('LS_W', 720)), int(os.environ.get('LS_H', 540))   # sensor size; other camera models via LS_W/LS_H/LS_F
+F_DEFAULT = float(os.environ.get('LS_F', 520.0))
 
 
 def look_at(cam_pos, target, up=(0, 1, 0)):
@@ -21,8 +23,9 @@ def look_at(cam_pos, target, up=(0, 1, 0)):
 
 
 class Camera:
-    def __init__(self, name, pos, target, f=520.0, dist=(-0.12, 0.05, 0, 0, 0), seed=0):
+    def __init__(self, name, pos, target, f=None, dist=(-0.12, 0.05, 0, 0, 0), seed=0):
         self.name = name
+        f = F_DEFAULT if f is None else f
         self.K = np.array([[f, 0, W / 2 + 3.5], [0, f, H / 2 - 2.0], [0, 0, 1]])
         self.dist = np.array(dist, float)
         self.R, self.t = look_at(pos, target)

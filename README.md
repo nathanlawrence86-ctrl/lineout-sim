@@ -53,3 +53,20 @@ python3 -m bench.video --seed 200074 --out out/frames
 2. Calibration with a ChArUco board, plus the two-marker line-up.
 3. Film 50+ real throws; tune detection; compare against the wall sensor.
 4. Live mode: send each throw's result to the throwing trainer.
+
+## Camera options (simulation, 100 throws each, line-up step done, 8 December 2026)
+
+| Camera setup | Ball at the jumper (median / 95%) | Release timing (median) | Ball speed error |
+| --- | --- | --- | --- |
+| Daheng 0.4 MP, 300 fps, hardware trigger, separate lens | 4.1 cm / 7.0 cm | 3.6 ms | 0.05 m/s |
+| Arducam OV9281 1 MP, 100 fps, hardware trigger, lens fitted | 1.1 cm / 4.4 cm | 3.6 ms | 0.05 m/s |
+| ELP AR0234 1280×720, 200 fps, no trigger, software sync | 14.5 cm / 38.2 cm | 4.3 ms | 0.22 m/s |
+| ELP AR0234 1280×720, 200 fps, no trigger, no sync | 12.0 cm / 26.0 cm | 4.1 ms | 0.27 m/s |
+
+Firing both cameras at the same instant matters far more than frame rate: without a trigger, each frame's
+time is only known to about 1 ms, and that error grows over the 5–15 m to the jumper. More pixels on the
+ball (1 MP) beat more frames (300 fps) because the flight model fits all frames together. Not modelled:
+MJPEG compression on USB webcams, and the higher noise of the Arducam's small sensor.
+
+Run with: `LS_W=1280 LS_H=800 LS_F=914 python3 -m bench.run --fps 100 --sync-jitter-ms 0.05 ...`
+(free-running cameras: `--free-run --ts-jitter-ms 1 [--interp]`).

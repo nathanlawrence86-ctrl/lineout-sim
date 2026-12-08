@@ -16,15 +16,26 @@ FPS = 300.0
 PERSON = (-0.25, 0.0, 0.0)          # the hooker, standing just behind the release point
 
 
-def film(throw, cams, rng, fps=FPS, t_after=0.40, sync_jitter=0.0):
-    """Frames from each camera, from before the throw until the ball has left the cameras' view."""
+def film(throw, cams, rng, fps=FPS, t_after=0.40, sync_jitter=0.0, free_run=False, ts_jitter=0.0):
+    """Frames from each camera, from before the throw until the ball has left the cameras' view.
+
+    Hardware trigger: both cameras expose together (give or take sync_jitter) and share frame times.
+    Free-running (no trigger, e.g. USB webcams): each camera starts at its own random point in the frame
+    period, and the computer only knows each frame's time from its own clock (ts_jitter of noise).
+    Returns the frame times the software believes, per camera, and the frames."""
     n = int((throw.t_release + t_after) * fps)
-    times = np.arange(n) / fps
-    out = []
+    base = np.arange(n) / fps
+    times_out, out = [], []
     for cam in cams:
-        jit = rng.normal(0, sync_jitter) if sync_jitter else 0.0        # trigger timing error, per camera
-        out.append([cam.render(throw, t + jit, rng, person=PERSON) for t in times])
-    return times, out
+        if free_run:
+            actual = base + rng.uniform(0, 1 / fps)
+            believed = actual + rng.normal(0, ts_jitter, n) if ts_jitter else actual
+        else:
+            actual = base + (rng.normal(0, sync_jitter) if sync_jitter else 0.0)   # trigger timing error, per camera
+            believed = base
+        out.append([cam.render(throw, t, rng, person=PERSON) for t in actual])
+        times_out.append(believed)
+    return times_out, out
 
 
 def truth(throw):
@@ -40,9 +51,12 @@ def run_one(args):
     rng = np.random.default_rng(seed)
     throw = random_throw(rng)
     cams = default_rig()
-    times, (fa, fb) = film(throw, cams, rng, sync_jitter=opts.get('sync_jitter', 0.0))
-    detA, detB = T.detect(fa, times), T.detect(fb, times)
-    ts, X = T.triangulate(cal, detA, detB)
+    fps = opts.get('fps', FPS)
+    (tA, tB), (fa, fb) = film(throw, cams, rng, fps=fps, sync_jitter=opts.get('sync_jitter', 0.0),
+                              free_run=opts.get('free_run', False), ts_jitter=opts.get('ts_jitter', 0.0))
+    times = tA
+    detA, detB = T.detect(fa, tA), T.detect(fb, tB)
+    ts, X = (T.triangulate_async if opts.get('interp') else T.triangulate)(cal, detA, detB)
     tr = truth(throw)
     try:
         fit = T.fit_flight(ts, X)
@@ -73,6 +87,11 @@ def main():
     ap.add_argument('--anchor-deg', type=float, default=1.0)
     ap.add_argument('--anchor-cm', type=float, default=1.0)
     ap.add_argument('--sync-jitter-ms', type=float, default=0.0)
+    ap.add_argument('--fps', type=float, default=FPS)
+    ap.add_argument('--free-run', action='store_true', help='no hardware trigger: cameras not in step')
+    ap.add_argument('--ts-jitter-ms', type=float, default=0.0, help='noise on frame timestamps when free-running')
+    ap.add_argument('--interp', action='store_true', help='software sync: interpolate camera B to camera A frame times')
+    ap.add_argument('--label', default='')
     ap.add_argument('--out', default='out/bench.json')
     ap.add_argument('--procs', type=int, default=2)
     a = ap.parse_args()
@@ -80,7 +99,7 @@ def main():
     A, B = default_rig()
     cal = simulate_calibration(A, B, rng, anchor_pos_err=a.anchor_cm / 100, anchor_rot_err_deg=a.anchor_deg)
     calj = {k: v for k, v in cal.items() if k != 'shots'}
-    opts = dict(sync_jitter=a.sync_jitter_ms / 1000)
+    opts = dict(sync_jitter=a.sync_jitter_ms / 1000, fps=a.fps, free_run=a.free_run, ts_jitter=a.ts_jitter_ms / 1000, interp=a.interp)
     t0 = time.time()
     jobs = [(a.seed * 100000 + i, calj, opts) for i in range(a.throws)]
     with Pool(a.procs) as p:
@@ -90,8 +109,8 @@ def main():
             if (i + 1) % 10 == 0:
                 print(f'{i + 1}/{a.throws} throws, {time.time() - t0:.0f} s', file=sys.stderr, flush=True)
     summary = summarise(res)
-    summary['setup'] = dict(throws=a.throws, anchor_deg=a.anchor_deg, anchor_cm=a.anchor_cm, sync_jitter_ms=a.sync_jitter_ms,
-                            calibration_rms_px=cal['rms'], calibration_views=cal['views'], fps=FPS)
+    summary['setup'] = dict(label=a.label, free_run=a.free_run, ts_jitter_ms=a.ts_jitter_ms, interp=a.interp, image=[__import__('sim.camera', fromlist=['W']).W, __import__('sim.camera', fromlist=['H']).H], throws=a.throws, anchor_deg=a.anchor_deg, anchor_cm=a.anchor_cm, sync_jitter_ms=a.sync_jitter_ms,
+                            calibration_rms_px=cal['rms'], calibration_views=cal['views'], fps=a.fps)
     json.dump(dict(summary=summary, throws=res), open(a.out, 'w'), indent=1)
     print(json.dumps(summary, indent=1))
 
